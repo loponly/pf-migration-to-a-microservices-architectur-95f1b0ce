@@ -1,0 +1,77 @@
+{
+  "id": "6ammart-customer",
+  "realm": "customer",
+  "displayName": "6amMart \u2014 Customer Realm",
+  "enabled": true,
+  "sslRequired": "external",
+  "registrationAllowed": false,
+  "loginWithEmailAllowed": true,
+  "duplicateEmailsAllowed": false,
+  "resetPasswordAllowed": true,
+  "editUsernameAllowed": false,
+  "bruteForceProtected": true,
+  "accessTokenLifespan": 3600,
+  "refreshTokenMaxReuse": 0,
+  "revokeRefreshToken": true,
+  "roles": {
+    "realm": [
+      {
+        "id": "customer-customer",
+        "name": "customer",
+        "description": "Default role for customer",
+        "composite": false,
+        "clientRole": false,
+        "containerId": "customer"
+      }
+    ]
+  },
+  "defaultRoles": [
+    "customer"
+  ],
+  "requiredCredentials": [
+    "password"
+  ],
+  "clients": [
+    {
+      "clientId": "6ammart-customer-app",
+      "name": "6amMart Customer App",
+      "enabled": true,
+      "clientAuthenticatorType": "client-secret",
+      "secret": "demo-secret-customer-change-in-prod",
+      "redirectUris": [
+        "http://localhost:8080/*",
+        "https://*.6ammart.com/*"
+      ],
+      "webOrigins": [
+        "+"
+      ],
+      "standardFlowEnabled": true,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": true,
+      "serviceAccountsEnabled": false,
+      "protocol": "openid-connect",
+      "defaultClientScopes": [
+        "openid",
+        "profile",
+        "email",
+        "orders:read",
+        "orders:write"
+      ]
+    }
+  ],
+  "scopeMappings": [],
+  "clientScopeMappings": {},
+  "defaultDefaultClientScopes": [
+    "openid",
+    "profile",
+    "email",
+    "orders:read",
+    "orders:write"
+  ],
+  "browserFlow": "browser",
+  "registrationFlow": "registration",
+  "directGrantFlow": "direct grant",
+  "resetCredentialsFlow": "reset credentials",
+  "clientAuthenticationFlow": "clients",
+  "_note": "Declarative realm export for Keycloak 24+. End customers placing orders. Import via: kcadm.sh create realms -f customer.json"
+}

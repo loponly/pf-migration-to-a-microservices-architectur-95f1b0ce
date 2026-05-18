@@ -1,0 +1,86 @@
+{
+  "id": "6ammart-admin",
+  "realm": "admin",
+  "displayName": "6amMart \u2014 Admin Realm",
+  "enabled": true,
+  "sslRequired": "external",
+  "registrationAllowed": false,
+  "loginWithEmailAllowed": true,
+  "duplicateEmailsAllowed": false,
+  "resetPasswordAllowed": true,
+  "editUsernameAllowed": false,
+  "bruteForceProtected": true,
+  "accessTokenLifespan": 3600,
+  "refreshTokenMaxReuse": 0,
+  "revokeRefreshToken": true,
+  "roles": {
+    "realm": [
+      {
+        "id": "admin-admin",
+        "name": "admin",
+        "description": "Default role for admin",
+        "composite": false,
+        "clientRole": false,
+        "containerId": "admin"
+      },
+      {
+        "id": "admin-super-admin",
+        "name": "super-admin",
+        "description": "Default role for super-admin",
+        "composite": false,
+        "clientRole": false,
+        "containerId": "admin"
+      }
+    ]
+  },
+  "defaultRoles": [
+    "admin",
+    "super-admin"
+  ],
+  "requiredCredentials": [
+    "password"
+  ],
+  "clients": [
+    {
+      "clientId": "6ammart-admin-app",
+      "name": "6amMart Admin App",
+      "enabled": true,
+      "clientAuthenticatorType": "client-secret",
+      "secret": "demo-secret-admin-change-in-prod",
+      "redirectUris": [
+        "http://localhost:8080/*",
+        "https://*.6ammart.com/*"
+      ],
+      "webOrigins": [
+        "+"
+      ],
+      "standardFlowEnabled": true,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": true,
+      "serviceAccountsEnabled": false,
+      "protocol": "openid-connect",
+      "defaultClientScopes": [
+        "openid",
+        "profile",
+        "email",
+        "admin:read",
+        "admin:write"
+      ]
+    }
+  ],
+  "scopeMappings": [],
+  "clientScopeMappings": {},
+  "defaultDefaultClientScopes": [
+    "openid",
+    "profile",
+    "email",
+    "admin:read",
+    "admin:write"
+  ],
+  "browserFlow": "browser",
+  "registrationFlow": "registration",
+  "directGrantFlow": "direct grant",
+  "resetCredentialsFlow": "reset credentials",
+  "clientAuthenticationFlow": "clients",
+  "_note": "Declarative realm export for Keycloak 24+. Platform administrators with full control. Import via: kcadm.sh create realms -f admin.json"
+}

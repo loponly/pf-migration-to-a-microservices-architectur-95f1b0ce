@@ -1,0 +1,88 @@
+{
+  "id": "6ammart-vendor",
+  "realm": "vendor",
+  "displayName": "6amMart \u2014 Vendor Realm",
+  "enabled": true,
+  "sslRequired": "external",
+  "registrationAllowed": false,
+  "loginWithEmailAllowed": true,
+  "duplicateEmailsAllowed": false,
+  "resetPasswordAllowed": true,
+  "editUsernameAllowed": false,
+  "bruteForceProtected": true,
+  "accessTokenLifespan": 3600,
+  "refreshTokenMaxReuse": 0,
+  "revokeRefreshToken": true,
+  "roles": {
+    "realm": [
+      {
+        "id": "vendor-vendor",
+        "name": "vendor",
+        "description": "Default role for vendor",
+        "composite": false,
+        "clientRole": false,
+        "containerId": "vendor"
+      },
+      {
+        "id": "vendor-vendor-manager",
+        "name": "vendor-manager",
+        "description": "Default role for vendor-manager",
+        "composite": false,
+        "clientRole": false,
+        "containerId": "vendor"
+      }
+    ]
+  },
+  "defaultRoles": [
+    "vendor",
+    "vendor-manager"
+  ],
+  "requiredCredentials": [
+    "password"
+  ],
+  "clients": [
+    {
+      "clientId": "6ammart-vendor-app",
+      "name": "6amMart Vendor App",
+      "enabled": true,
+      "clientAuthenticatorType": "client-secret",
+      "secret": "demo-secret-vendor-change-in-prod",
+      "redirectUris": [
+        "http://localhost:8080/*",
+        "https://*.6ammart.com/*"
+      ],
+      "webOrigins": [
+        "+"
+      ],
+      "standardFlowEnabled": true,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": true,
+      "serviceAccountsEnabled": false,
+      "protocol": "openid-connect",
+      "defaultClientScopes": [
+        "openid",
+        "profile",
+        "email",
+        "vendor:read",
+        "vendor:write",
+        "orders:read"
+      ]
+    }
+  ],
+  "scopeMappings": [],
+  "clientScopeMappings": {},
+  "defaultDefaultClientScopes": [
+    "openid",
+    "profile",
+    "email",
+    "vendor:read",
+    "vendor:write",
+    "orders:read"
+  ],
+  "browserFlow": "browser",
+  "registrationFlow": "registration",
+  "directGrantFlow": "direct grant",
+  "resetCredentialsFlow": "reset credentials",
+  "clientAuthenticationFlow": "clients",
+  "_note": "Declarative realm export for Keycloak 24+. Marketplace vendors managing their stores. Import via: kcadm.sh create realms -f vendor.json"
+}

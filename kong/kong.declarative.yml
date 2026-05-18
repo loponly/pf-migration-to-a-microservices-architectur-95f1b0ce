@@ -1,0 +1,468 @@
+_format_version: "3.0"
+_transform: true
+
+# =============================================================================
+# 6amMart — Kong Declarative Config (Phase 1 production target)
+#
+# Load with:  kong config db_import kong/kong.declarative.yml
+# Or dbless:  KONG_DATABASE=off KONG_DECLARATIVE_CONFIG=/kong.declarative.yml
+#
+# Plugins applied globally: jwt, rate-limiting, cors, correlation-id.
+# Per-route overrides shown inline.
+#
+# ── Plugin order (Story S14) ─────────────────────────────────────────────────
+# Kong executes plugins in a fixed priority order regardless of declaration:
+#   1. correlation-id  (priority 1)      — runs first; injects X-Correlation-Id
+#                                           on every request if absent and
+#                                           propagates it to upstream services.
+#   2. cors            (priority 2000)   — preflight + headers exposure.
+#   3. jwt             (priority 1450)   — gateway-level token validation;
+#                                           rejects 401 BEFORE the request ever
+#                                           reaches a downstream service.
+#   4. rate-limiting   (priority 910)    — quota counters keyed by JWT sub when
+#                                           jwt has run, else client IP.
+# Downstream services (Laravel central-core, FastAPI ai-service, etc.) MUST
+# trust X-Correlation-Id from Kong and never overwrite it. The Laravel
+# CorrelationId middleware respects an incoming header for exactly this reason.
+# =============================================================================
+
+# ── Global plugins ────────────────────────────────────────────────────────────
+plugins:
+  # correlation-id — emit + propagate X-Correlation-Id on every request.
+  # Generator 'uuid' produces a v4 UUID. echo_downstream returns the header
+  # to the client so callers can correlate logs across services.
+  - name: correlation-id
+    config:
+      header_name: X-Correlation-Id
+      generator: uuid
+      echo_downstream: true
+
+  - name: cors
+    config:
+      origins:
+        - "*"
+      methods:
+        - GET
+        - POST
+        - PUT
+        - PATCH
+        - DELETE
+        - OPTIONS
+      headers:
+        - Authorization
+        - Content-Type
+        - X-Correlation-ID
+      exposed_headers:
+        - X-Correlation-ID
+      credentials: true
+      max_age: 3600
+
+  - name: rate-limiting
+    config:
+      minute: 120
+      hour: 3000
+      policy: local
+      fault_tolerant: true
+      hide_client_headers: false
+
+# ── Upstreams ─────────────────────────────────────────────────────────────────
+upstreams:
+  - name: central-core-upstream
+    algorithm: round-robin
+    targets:
+      - target: central-core:8080
+        weight: 100
+
+  - name: order-service-upstream
+    algorithm: round-robin
+    targets:
+      - target: order-service:8080
+        weight: 100
+
+  - name: rideshare-service-upstream
+    algorithm: round-robin
+    targets:
+      - target: rideshare-service:8080
+        weight: 100
+
+  - name: catalog-service-upstream
+    algorithm: round-robin
+    targets:
+      - target: catalog-service:8080
+        weight: 100
+
+  - name: ai-service-upstream
+    algorithm: round-robin
+    targets:
+      - target: ai-service:8080
+        weight: 100
+
+# ── Services + Routes ─────────────────────────────────────────────────────────
+services:
+
+  # -- Central Core (Laravel — Strangler Fig facade) --------------------------
+  - name: central-core
+    host: central-core-upstream
+    port: 80
+    protocol: http
+    connect_timeout: 5000
+    write_timeout: 30000
+    read_timeout: 30000
+    routes:
+      # Health / readiness probes — no JWT required
+      - name: health-probe
+        paths:
+          - /health
+          - /ready
+          - /live
+        strip_path: false
+        plugins:
+          - name: jwt
+            enabled: false
+
+      # Back-office admin panel (React)
+      - name: admin-panel
+        paths:
+          - /backoffice
+        strip_path: false
+        plugins:
+          - name: jwt
+            config:
+              key_claim_name: sub
+              claims_to_verify:
+                - exp
+              # realm enforcement via header forwarded to Laravel
+              header_names:
+                - Authorization
+
+      # Vendor / seller panel (React)
+      - name: vendor-panel
+        paths:
+          - /seller-panel
+        strip_path: false
+        plugins:
+          - name: jwt
+            config:
+              key_claim_name: sub
+              claims_to_verify:
+                - exp
+
+      # React storefront (public — rate-limit only, no JWT)
+      - name: react-user-website
+        paths:
+          - /web
+        strip_path: false
+        plugins:
+          - name: jwt
+            enabled: false
+          - name: rate-limiting
+            config:
+              minute: 300
+
+      # Auth endpoints — no JWT required (they issue tokens)
+      - name: auth-token
+        paths:
+          - /api/v1/auth/token
+          - /api/v1/auth/introspect
+        strip_path: false
+        plugins:
+          - name: jwt
+            enabled: false
+
+      # Module registry
+      - name: module-registry
+        paths:
+          - /api/v1/modules
+        strip_path: false
+        plugins:
+          - name: jwt
+            config:
+              key_claim_name: sub
+              claims_to_verify:
+                - exp
+
+      # Audit log
+      - name: audit-log
+        paths:
+          - /api/v1/audit
+        strip_path: false
+        plugins:
+          - name: jwt
+            config:
+              key_claim_name: sub
+              claims_to_verify:
+                - exp
+
+      # Architecture / gateway simulation endpoints
+      - name: architecture-and-gateway
+        paths:
+          - /api/v1/architecture
+          - /api/v1/gateway
+          - /gateway
+          - /architecture
+        strip_path: false
+        plugins:
+          - name: jwt
+            enabled: false
+
+  # -- Vendor mobile app (Flutter) --------------------------------------------
+  - name: vendor-app-service
+    host: central-core-upstream
+    port: 80
+    protocol: http
+    routes:
+      - name: vendor-app
+        paths:
+          - /api/v1/vendor
+        strip_path: false
+        plugins:
+          - name: jwt
+            config:
+              key_claim_name: sub
+              claims_to_verify:
+                - exp
+
+  # -- Order Service ----------------------------------------------------------
+  - name: order-service
+    host: order-service-upstream
+    port: 80
+    protocol: http
+    routes:
+      # Flutter customer app — /api/v1/orders
+      - name: customer-app-orders
+        paths:
+          - /api/v1/orders
+        strip_path: false
+        plugins:
+          - name: jwt
+            config:
+              key_claim_name: sub
+              claims_to_verify:
+                - exp
+
+  # -- RideShare / Delivery Service ------------------------------------------
+  - name: rideshare-service
+    host: rideshare-service-upstream
+    port: 80
+    protocol: http
+    routes:
+      # Flutter delivery rider app
+      - name: delivery-app
+        paths:
+          - /api/v1/rideshare
+        strip_path: false
+        plugins:
+          - name: jwt
+            config:
+              key_claim_name: sub
+              claims_to_verify:
+                - exp
+
+  # -- Catalog Service --------------------------------------------------------
+  - name: catalog-service
+    host: catalog-service-upstream
+    port: 80
+    protocol: http
+    routes:
+      # React classified listings panel
+      - name: classified-panel
+        paths:
+          - /classified
+        strip_path: false
+        plugins:
+          - name: jwt
+            config:
+              key_claim_name: sub
+              claims_to_verify:
+                - exp
+
+  # -- AI Service (Python FastAPI sidecar — Phase 1 target) ------------------
+  - name: ai-service
+    host: ai-service-upstream
+    port: 80
+    protocol: http
+    routes:
+      - name: ai-catalog
+        paths:
+          - /api/v1/ai
+        strip_path: false
+        plugins:
+          - name: jwt
+            config:
+              key_claim_name: sub
+              claims_to_verify:
+                - exp
+          - name: rate-limiting
+            config:
+              minute: 20
+              hour: 200
+              policy: local
+
+# =============================================================================
+# ## CIRCUIT BREAKING — fault isolation per Module Host
+#
+# Each Module Host (ai, rental, controller, tax, rideshare, reels, gateways)
+# gets its own breaker. The mechanism is two-tier:
+#
+#   1. KONG (gateway tier — production target)
+#      - upstream `healthchecks.active` polls /health every 5s.
+#      - `healthchecks.passive.unhealthy.tcp_failures = 5` and `http_failures = 5`
+#        flip the target to UNHEALTHY after 5 consecutive failures.
+#      - Kong stops routing to UNHEALTHY targets — siblings keep serving.
+#      - A per-route `request-termination` plugin (toggled by control-plane
+#        admin API) short-circuits inflight requests with HTTP 503
+#        {"error":"circuit_open","module":"<slug>","retry_after":30}.
+#      - After 30s the active probe re-checks; one successful poll
+#        re-marks the target HEALTHY (half-open → closed).
+#
+#   2. CORE (App\Services\CircuitBreaker — Phase 0 substrate)
+#      - States: closed | open | half-open.
+#      - fail_threshold = 5, open_for = 30s, probe_interval = 5s.
+#      - Stored per module in CacheBackend (file → Redis in Phase 1).
+#      - Exposed at /api/v1/circuit/state, /trip, /reset, /simulate.
+#
+# Other per-route plugins applied across every Module Host route:
+#   - kong-prometheus       — per-route latency + status histograms.
+#   - proxy-cache           — short-lived GET cache (10s) to shield upstreams.
+#   - rate-limiting         — per-route quotas (override global).
+#   - ip-restriction        — block-list enforcement (denylist from WAF).
+#   - response-transformer  — security headers (X-Frame-Options, CSP,
+#                              Strict-Transport-Security, X-Content-Type-Options,
+#                              Referrer-Policy).
+#   - request-termination   — disabled by default; toggled to "open" the
+#                              breaker for that specific route.
+#
+# The fault-isolation contract: tripping the breaker on ONE route never
+# affects the others. See /api/v1/circuit/simulate?failing=<slug> for proof.
+# =============================================================================
+
+# ── Per-Module-Host circuit-breaking upstream health-checks ──────────────────
+# These upstreams declare active+passive health-checks; when a Module Host
+# accrues 5 consecutive failures Kong removes it from the pool and replies
+# 503 to that route only. Sibling upstreams continue serving traffic.
+upstreams_circuit_breaking:
+  - name: module-ai-upstream
+    healthchecks:
+      active:
+        type: http
+        http_path: /health
+        healthy:    { interval: 5,  successes: 2 }
+        unhealthy:  { interval: 5,  http_failures: 5, tcp_failures: 5, timeouts: 5 }
+      passive:
+        unhealthy:  { http_failures: 5, tcp_failures: 5, timeouts: 5 }
+    targets:
+      - target: module-ai:8000
+        weight: 100
+
+  - name: module-rental-upstream
+    healthchecks:
+      active:
+        type: http
+        http_path: /health
+        healthy:    { interval: 5,  successes: 2 }
+        unhealthy:  { interval: 5,  http_failures: 5, tcp_failures: 5, timeouts: 5 }
+    targets:
+      - target: module-rental:8000
+        weight: 100
+
+  - name: module-controller-upstream
+    healthchecks:
+      active:
+        type: http
+        http_path: /health
+        healthy:    { interval: 5,  successes: 2 }
+        unhealthy:  { interval: 5,  http_failures: 5, tcp_failures: 5, timeouts: 5 }
+    targets:
+      - target: module-controller:8000
+        weight: 100
+
+  - name: module-tax-upstream
+    healthchecks:
+      active:
+        type: http
+        http_path: /health
+        healthy:    { interval: 5,  successes: 2 }
+        unhealthy:  { interval: 5,  http_failures: 5, tcp_failures: 5, timeouts: 5 }
+    targets:
+      - target: module-tax:8000
+        weight: 100
+
+  - name: module-rideshare-upstream
+    healthchecks:
+      active:
+        type: http
+        http_path: /health
+        healthy:    { interval: 5,  successes: 2 }
+        unhealthy:  { interval: 5,  http_failures: 5, tcp_failures: 5, timeouts: 5 }
+    targets:
+      - target: module-rideshare:8000
+        weight: 100
+
+  - name: module-reels-upstream
+    healthchecks:
+      active:
+        type: http
+        http_path: /health
+        healthy:    { interval: 5,  successes: 2 }
+        unhealthy:  { interval: 5,  http_failures: 5, tcp_failures: 5, timeouts: 5 }
+    targets:
+      - target: module-reels:8000
+        weight: 100
+
+  - name: module-gateways-upstream
+    healthchecks:
+      active:
+        type: http
+        http_path: /health
+        healthy:    { interval: 5,  successes: 2 }
+        unhealthy:  { interval: 5,  http_failures: 5, tcp_failures: 5, timeouts: 5 }
+    targets:
+      - target: module-gateways:8000
+        weight: 100
+
+# ── Per-route plugin template (applied to every Module Host route) ───────────
+# This template is the canonical per-route plugin stack. The control-plane
+# admin API toggles `request-termination.enabled` to OPEN / CLOSE the breaker.
+module_route_plugin_template:
+  - name: kong-prometheus
+    config:
+      per_consumer: true
+      status_code_metrics: true
+      latency_metrics: true
+
+  - name: proxy-cache
+    config:
+      response_code: [200]
+      request_method: [GET, HEAD]
+      content_type: ["application/json"]
+      cache_ttl: 10
+      strategy: memory
+
+  - name: rate-limiting
+    config:
+      minute: 600
+      hour: 10000
+      policy: local
+      fault_tolerant: true
+
+  - name: ip-restriction
+    config:
+      deny: []   # populated from WAF block-list at runtime
+
+  - name: response-transformer
+    config:
+      add:
+        headers:
+          - "X-Frame-Options:DENY"
+          - "X-Content-Type-Options:nosniff"
+          - "Referrer-Policy:strict-origin-when-cross-origin"
+          - "Strict-Transport-Security:max-age=31536000; includeSubDomains"
+          - "Content-Security-Policy:default-src 'self'"
+
+  - name: request-termination
+    enabled: false  # flipped to true (status_code=503) when breaker OPENs
+    config:
+      status_code: 503
+      message: "circuit_open"
+      content_type: "application/json"
+      body: '{"error":"circuit_open","retry_after":30}'

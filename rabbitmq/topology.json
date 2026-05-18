@@ -1,0 +1,40 @@
+{
+  "version": "1.0.0",
+  "description": "RabbitMQ topology for the migrated microservices platform. Production: loaded into RabbitMQ via `rabbitmqadmin import topology.json` during Phase 1 cutover. Phase Zero: parsed by App\\Services\\EventBus for routing-key validation and consumed by /events dashboard.",
+  "rabbitmq_version": ">=3.12",
+  "phase_1_swap": "Replace App\\Services\\EventBus::dispatchSync with php-amqplib BasicPublish to events.* exchanges. Consumers run as separate worker processes.",
+  "exchanges": [
+    { "name": "events.identity",     "type": "topic", "durable": true, "auto_delete": false, "description": "Identity-domain events: user lifecycle, role/permission grants, auth events." },
+    { "name": "events.order",        "type": "topic", "durable": true, "auto_delete": false, "description": "Order-domain events: order placement, status transitions, cancellations." },
+    { "name": "events.payment",      "type": "topic", "durable": true, "auto_delete": false, "description": "Payment-domain events: capture, refund, authorization, failure." },
+    { "name": "events.notification", "type": "topic", "durable": true, "auto_delete": false, "description": "Outbound notification events: email, sms, push, in-app." },
+    { "name": "events.system",       "type": "topic", "durable": true, "auto_delete": false, "description": "Cross-cutting system events: module heartbeat, deployment, long-running job status." }
+  ],
+  "dlx": {
+    "exchange": "events.dlx",
+    "type": "topic",
+    "durable": true,
+    "description": "Dead-letter exchange. All consumer queues bind their dead-letter to this exchange with x-dead-letter-routing-key='<queue>.dead'.",
+    "queues": [
+      { "name": "events.dlq", "durable": true, "routing_key": "#" }
+    ]
+  },
+  "queues": [
+    { "name": "identity.user.created.q",       "exchange": "events.identity",     "routing_key": "identity.user.created",       "durable": true, "prefetch": 10, "dlx": "events.dlx", "description": "Welcome email + default role assignment." },
+    { "name": "identity.user.role_granted.q",  "exchange": "events.identity",     "routing_key": "identity.user.role_granted",  "durable": true, "prefetch": 10, "dlx": "events.dlx", "description": "Audit log + permission cache invalidation." },
+    { "name": "order.placed.q",                "exchange": "events.order",        "routing_key": "order.placed",                "durable": true, "prefetch": 20, "dlx": "events.dlx", "description": "Notify vendor + initiate payment capture." },
+    { "name": "order.status_changed.q",        "exchange": "events.order",        "routing_key": "order.status_changed",        "durable": true, "prefetch": 20, "dlx": "events.dlx", "description": "Push notification to customer; sync to delivery." },
+    { "name": "order.cancelled.q",             "exchange": "events.order",        "routing_key": "order.cancelled",             "durable": true, "prefetch": 10, "dlx": "events.dlx", "description": "Trigger refund + restock." },
+    { "name": "payment.captured.q",            "exchange": "events.payment",      "routing_key": "payment.captured",            "durable": true, "prefetch": 10, "dlx": "events.dlx", "description": "Mark order paid + notify vendor." },
+    { "name": "payment.failed.q",              "exchange": "events.payment",      "routing_key": "payment.failed",              "durable": true, "prefetch": 10, "dlx": "events.dlx", "description": "Notify customer + auto-retry." },
+    { "name": "payment.refunded.q",            "exchange": "events.payment",      "routing_key": "payment.refunded",            "durable": true, "prefetch": 10, "dlx": "events.dlx", "description": "Update ledger + send refund receipt." },
+    { "name": "notification.send.q",           "exchange": "events.notification", "routing_key": "notification.send.*",          "durable": true, "prefetch": 50, "dlx": "events.dlx", "description": "Fan-out to email, sms, push handlers via routing-key wildcard." },
+    { "name": "notification.delivered.q",      "exchange": "events.notification", "routing_key": "notification.delivered",      "durable": true, "prefetch": 50, "dlx": "events.dlx", "description": "Mark notification delivered in audit log." },
+    { "name": "system.module.heartbeat.q",     "exchange": "events.system",       "routing_key": "system.module.heartbeat",     "durable": true, "prefetch": 100,"dlx": "events.dlx", "description": "Module registry heartbeat ingestion." },
+    { "name": "system.longjob.progress.q",     "exchange": "events.system",       "routing_key": "system.longjob.*",            "durable": true, "prefetch": 20, "dlx": "events.dlx", "description": "Long-running job status updates (catalog import, AI analysis, batch reindex)." }
+  ],
+  "policies": [
+    { "name": "ha-events",   "pattern": "^events\\.",        "apply_to": "queues",    "definition": { "ha-mode": "all", "ha-sync-mode": "automatic" } },
+    { "name": "ttl-default", "pattern": "^(identity|order|payment|notification|system)\\.", "apply_to": "queues", "definition": { "message-ttl": 86400000 } }
+  ]
+}

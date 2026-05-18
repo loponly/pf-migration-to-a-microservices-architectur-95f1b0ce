@@ -1,0 +1,77 @@
+{
+  "id": "6ammart-delivery",
+  "realm": "delivery",
+  "displayName": "6amMart \u2014 Delivery Realm",
+  "enabled": true,
+  "sslRequired": "external",
+  "registrationAllowed": false,
+  "loginWithEmailAllowed": true,
+  "duplicateEmailsAllowed": false,
+  "resetPasswordAllowed": true,
+  "editUsernameAllowed": false,
+  "bruteForceProtected": true,
+  "accessTokenLifespan": 3600,
+  "refreshTokenMaxReuse": 0,
+  "revokeRefreshToken": true,
+  "roles": {
+    "realm": [
+      {
+        "id": "delivery-delivery-agent",
+        "name": "delivery-agent",
+        "description": "Default role for delivery-agent",
+        "composite": false,
+        "clientRole": false,
+        "containerId": "delivery"
+      }
+    ]
+  },
+  "defaultRoles": [
+    "delivery-agent"
+  ],
+  "requiredCredentials": [
+    "password"
+  ],
+  "clients": [
+    {
+      "clientId": "6ammart-delivery-app",
+      "name": "6amMart Delivery App",
+      "enabled": true,
+      "clientAuthenticatorType": "client-secret",
+      "secret": "demo-secret-delivery-change-in-prod",
+      "redirectUris": [
+        "http://localhost:8080/*",
+        "https://*.6ammart.com/*"
+      ],
+      "webOrigins": [
+        "+"
+      ],
+      "standardFlowEnabled": true,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": true,
+      "serviceAccountsEnabled": false,
+      "protocol": "openid-connect",
+      "defaultClientScopes": [
+        "openid",
+        "profile",
+        "email",
+        "delivery:read",
+        "delivery:write"
+      ]
+    }
+  ],
+  "scopeMappings": [],
+  "clientScopeMappings": {},
+  "defaultDefaultClientScopes": [
+    "openid",
+    "profile",
+    "email",
+    "delivery:read",
+    "delivery:write"
+  ],
+  "browserFlow": "browser",
+  "registrationFlow": "registration",
+  "directGrantFlow": "direct grant",
+  "resetCredentialsFlow": "reset credentials",
+  "clientAuthenticationFlow": "clients",
+  "_note": "Declarative realm export for Keycloak 24+. Delivery personnel managing fulfillment. Import via: kcadm.sh create realms -f delivery.json"
+}

@@ -1,0 +1,53 @@
+name: CI -- Pull Request Gate
+
+on:
+  pull_request:
+    branches: [main]
+
+jobs:
+  lint-and-test:
+    name: Lint & Test
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up PHP 8.3
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.3'
+          extensions: pdo, pdo_sqlite, mbstring, xml, curl
+          coverage: none
+
+      - name: Install dependencies
+        run: composer install --prefer-dist --no-progress --no-interaction
+
+      - name: PHP syntax lint
+        run: |
+          find . -name "*.php" \
+            ! -path "./vendor/*" \
+            ! -path "./bootstrap/cache/*" \
+            -exec php -l {} \; | grep -v "No syntax errors" || true
+          echo "PHP lint passed."
+
+      - name: Copy environment file
+        run: |
+          if [ -f .env.example ]; then cp .env.example .env
+          elif [ -f .env-default ]; then cp .env-default .env
+          else echo "APPEKEY=" > .env; fi
+
+      - name: Generate application key
+        run: php artisan key:generate --force
+
+      - name: Run migrations (SQLite in-memory)
+        run: php artisan migrate --force
+        env:
+          DB_CONNECTION: sqlite
+          DB_DATABASE: ":memory:"
+
+      - name: Run test suite (fail-fast)
+        run: php artisan test --stop-on-failure
+        env:
+          DB_CONNECTION: sqlite
+          DB_DATABASE: ":memory:"

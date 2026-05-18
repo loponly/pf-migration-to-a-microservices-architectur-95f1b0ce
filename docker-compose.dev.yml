@@ -1,0 +1,177 @@
+# docker-compose.dev.yml — Development environment
+# All services run with source volumes mounted for live reload.
+# Debug logging enabled. No resource limits to stay flexible on dev machines.
+# Usage: docker compose -f docker-compose.dev.yml --env-file .env.dev up
+
+version: "3.9"
+
+x-logging-debug: &logging-debug
+  driver: json-file
+  options:
+    max-size: "50m"
+    max-file: "5"
+
+services:
+
+  # ─── Central Core (Laravel) ─────────────────────────────────────────────────
+  central-core:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: cc-s11:dev
+    container_name: cc-central-core-dev
+    env_file: .env.dev
+    environment:
+      APP_ENV: local
+      APP_DEBUG: "true"
+      LOG_LEVEL: debug
+    ports:
+      - "8080:8080"
+    volumes:
+      - ./app:/var/www/html/app
+      - ./routes:/var/www/html/routes
+      - ./resources:/var/www/html/resources
+      - ./storage:/var/www/html/storage
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-sf", "http://localhost:8080/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+    logging: *logging-debug
+    networks:
+      - microservices
+
+  # ─── Kong API Gateway (DB-less declarative) ─────────────────────────────────
+  kong:
+    image: kong:3.7-alpine
+    container_name: cc-kong-dev
+    environment:
+      KONG_DATABASE: "off"
+      KONG_DECLARATIVE_CONFIG: /etc/kong/kong.declarative.yml
+      KONG_PROXY_ACCESS_LOG: /dev/stdout
+      KONG_ADMIN_ACCESS_LOG: /dev/stdout
+      KONG_PROXY_ERROR_LOG: /dev/stderr
+      KONG_ADMIN_ERROR_LOG: /dev/stderr
+      KONG_LOG_LEVEL: debug
+      KONG_ADMIN_LISTEN: "0.0.0.0:8001"
+      KONG_PROXY_LISTEN: "0.0.0.0:9000"
+    volumes:
+      - ./kong/kong.declarative.yml:/etc/kong/kong.declarative.yml:ro
+    ports:
+      - "9000:9000"   # proxy
+      - "8001:8001"   # admin API
+    healthcheck:
+      test: ["CMD", "kong", "health"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+    logging: *logging-debug
+    networks:
+      - microservices
+
+  # ─── PostgreSQL ─────────────────────────────────────────────────────────────
+  postgres:
+    image: postgres:16-alpine
+    container_name: cc-postgres-dev
+    environment:
+      POSTGRES_DB: ${DB_DATABASE:-central_core}
+      POSTGRES_USER: ${DB_USERNAME:-cc_user}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-dev_secret}
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data_dev:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${DB_USERNAME:-cc_user} -d ${DB_DATABASE:-central_core}"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+      start_period: 10s
+    logging: *logging-debug
+    networks:
+      - microservices
+
+  # ─── Redis ──────────────────────────────────────────────────────────────────
+  redis:
+    image: redis:7-alpine
+    container_name: cc-redis-dev
+    command: redis-server --loglevel verbose --maxmemory 256mb --maxmemory-policy allkeys-lru
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data_dev:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    logging: *logging-debug
+    networks:
+      - microservices
+
+  # ─── RabbitMQ ───────────────────────────────────────────────────────────────
+  rabbitmq:
+    image: rabbitmq:3.13-management-alpine
+    container_name: cc-rabbitmq-dev
+    environment:
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_USER:-cc_rabbit}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASS:-dev_rabbit_secret}
+      RABBITMQ_DEFAULT_VHOST: ${RABBITMQ_VHOST:-/}
+    ports:
+      - "5672:5672"
+      - "15672:15672"   # management UI
+    volumes:
+      - rabbitmq_data_dev:/var/lib/rabbitmq
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
+    logging: *logging-debug
+    networks:
+      - microservices
+
+  # ─── Keycloak ───────────────────────────────────────────────────────────────
+  keycloak:
+    image: quay.io/keycloak/keycloak:24.0
+    container_name: cc-keycloak-dev
+    command: start-dev --import-realm
+    environment:
+      KEYCLOAK_ADMIN: ${KEYCLOAK_ADMIN:-admin}
+      KEYCLOAK_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:-dev_keycloak_secret}
+      KC_HTTP_PORT: 8180
+      KC_LOG_LEVEL: INFO
+    ports:
+      - "8180:8180"
+    volumes:
+      - ./keycloak/realms:/opt/keycloak/data/import:ro
+      - keycloak_data_dev:/opt/keycloak/data
+    healthcheck:
+      test: ["CMD-SHELL", "curl -sf http://localhost:8180/health/ready || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 60s
+    logging: *logging-debug
+    networks:
+      - microservices
+
+volumes:
+  postgres_data_dev:
+  redis_data_dev:
+  rabbitmq_data_dev:
+  keycloak_data_dev:
+
+networks:
+  microservices:
+    driver: bridge

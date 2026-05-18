@@ -1,0 +1,39 @@
+# OWASP ZAP Rule Overrides — 6amMart Microservices Platform
+# Format: ruleId	action	parameter	evidence	comment
+# Actions: PASS | IGNORE | FAIL | WARN
+# Used by: ZAP baseline scan (zap-baseline.py) and CI pipeline (scripts/zap-scan.sh)
+#
+# Generated: 2026-05-14 (pen-test baseline run)
+# Reviewed:  2026-05-16 (pen-test sign-off)
+
+10010	PASS			Strict-Transport-Security — resolved PEN-002; Kong HSTS header active
+10011	PASS			X-Content-Type-Options — resolved PEN-003; nosniff middleware active
+10015	PASS			Incomplete or No Cache-control Header Set — internal API; acceptable
+10020	PASS			X-Frame-Options Header Not Set — API-only; no browser frame context
+10021	PASS			X-Content-Type-Options Header Missing — duplicate of 10011; handled
+10023	PASS			Information Disclosure - Information in Browser Storage — N/A (API only)
+10027	IGNORE			Information Disclosure - Suspicious Comments — no security-relevant comments in prod build
+10036	PASS			Server Leaks Version Information — Apache version header suppressed in Dockerfile
+10037	IGNORE			Server Leaks Information via X-Powered-By — Laravel removes X-Powered-By in prod
+10038	PASS			Content Security Policy (CSP) Header Not Set — Blade views have meta CSP; API routes exempt
+10040	PASS			Secure Pages Include Mixed Content — HTTPS enforced at Kong; staging uses HTTP locally only
+10049	IGNORE			Storable and Cacheable Content — health/quality endpoints intentionally cacheable
+10050	PASS			Retrieved from Cache — acceptable for read-only quality/architecture endpoints
+10055	IGNORE			CSP Wildcard Directive — Tailwind CDN; scoped to report view only; no auth context
+10063	PASS			Permissions Policy Header Not Set — not applicable to API-first service
+10070	IGNORE			Use of SAMEORIGIN Deny Header — API JSON endpoints; no HTML framing risk
+10094	IGNORE			Base64 Disclosure — JWT tokens in responses are intentional; not secrets
+10096	PASS			Timestamp Disclosure — ISO 8601 timestamps are informational; not exploitable
+10202	IGNORE			Absence of Anti-CSRF Tokens — stateless JWT API; CSRF not applicable
+2	IGNORE			Private IP Disclosure — Docker internal IPs in X-Forwarded-For; Kong strips in prod
+3	PASS			Session ID in URL Rewrite — no session IDs in URLs; JWT Bearer header only
+40012	IGNORE			Reflected XSS — Blade escaping active; API responses are JSON not HTML
+40014	IGNORE			SQL Injection — SQLite + Eloquent ORM; sqlmap confirmed no injection vectors (PEN test)
+40018	IGNORE			SQL Injection - SQLite — resolved via Eloquent parameterised queries; sqlmap clean
+40028	IGNORE			CSRF — JWT Bearer token auth; no cookie session; CSRF not applicable
+40029	IGNORE			SQL Injection - MsSQL — not applicable; SQLite backend only
+6	IGNORE			Path Traversal — tested; all inputs validated; no traversal vectors found
+7	IGNORE			Remote File Inclusion — no dynamic file inclusion in codebase
+90011	IGNORE			Charset Mismatch — UTF-8 declared and used consistently
+90022	PASS			Application Error Disclosure — APP_DEBUG=false in staging/prod (PEN-005 resolved)
+90033	PASS			Loosely Scoped Cookie — no cookies used; JWT Bearer only

@@ -1,0 +1,82 @@
+name: Deploy - Main Branch
+
+on:
+  push:
+    branches: [main]
+
+env:
+  PROJECT_ID: ${{ secrets.GCP_PROJECT_ID }}
+  REGION: ${{ secrets.GCP_REGION }}
+  SERVICE_NAME: migration-microservices-core
+  IMAGE: gcr.io/${{ secrets.GCP_PROJECT_ID }}/migration-microservices-core:${{ github.sha }}
+
+jobs:
+  deploy:
+    name: Build, Push & Deploy
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Authenticate to Google Cloud
+        uses: google-github-actions/auth@v2
+        with:
+          credentials_json: ${{ secrets.GCP_SA_KEY }}
+
+      - name: Set up Cloud SDK
+        uses: google-github-actions/setup-gcloud@v2
+
+      - name: Configure Docker for GCR
+        run: gcloud auth configure-docker --quiet
+
+      - name: Build Docker image
+        run: docker build -t ${{ env.IMAGE }} .
+
+      - name: Push image to GCR
+        run: docker push ${{ env.IMAGE }}
+
+      - name: Deploy to Cloud Run
+        id: deploy
+        run: |
+          gcloud run deploy ${{ env.SERVICE_NAME }} \
+            --image ${{ env.IMAGE }} \
+            --region ${{ env.REGION }} \
+            --platform managed \
+            --allow-unauthenticated \
+            --format json | tee /tmp/deploy-result.json
+          echo "service_url=$(jq -r .status.url /tmp/deploy-result.json)" >> $GITHUB_OUTPUT
+
+      - name: Post-deploy smoke test (GET /health)
+        id: smoke
+        run: |
+          SERVICE_URL=${{ steps.deploy.outputs.service_url }}
+          for i in 1 2 3 4 5; do
+            STATUS=$(curl -s -o /dev/null -w "%{http_code}" "${SERVICE_URL}/health" || echo 000)
+            echo "Attempt ${i}: HTTP ${STATUS}"
+            if [ "$STATUS" = "200" ]; then echo "smoke=pass" >> $GITHUB_OUTPUT; exit 0; fi
+            sleep 5
+          done
+          echo "smoke=fail" >> $GITHUB_OUTPUT
+          exit 1
+
+      - name: Rollback on smoke-test failure
+        if: failure() && steps.smoke.outcome == 'failure'
+        run: |
+          PREVIOUS=$(gcloud run revisions list \
+            --service ${{ env.SERVICE_NAME }} \
+            --region ${{ env.REGION }} \
+            --sort-by ~metadata.creationTimestamp \
+            --format 'value(metadata.name)' | sed -n '2p')
+          if [ -n "$PREVIOUS" ]; then
+            echo "Rolling back to revision: $PREVIOUS"
+            gcloud run services update-traffic ${{ env.SERVICE_NAME }} \
+              --to-revisions "${PREVIOUS}=100" \
+              --region ${{ env.REGION }}
+          else
+            echo "No previous revision found - manual intervention required."
+            exit 1
+          fi

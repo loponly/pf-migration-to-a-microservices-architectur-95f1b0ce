@@ -1,0 +1,64 @@
+name: Rollback - Manual Traffic Re-route
+
+on:
+  workflow_dispatch:
+    inputs:
+      previous_revision:
+        description: 'Cloud Run revision name to route 100% traffic to'
+        required: true
+        type: string
+      region:
+        description: 'Cloud Run region (defaults to GCP_REGION secret)'
+        required: false
+        type: string
+        default: ''
+
+env:
+  PROJECT_ID: ${{ secrets.GCP_PROJECT_ID }}
+  REGION: ${{ inputs.region != '' && inputs.region || secrets.GCP_REGION }}
+  SERVICE_NAME: migration-microservices-core
+
+jobs:
+  rollback:
+    name: Re-route traffic to previous revision
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+
+    steps:
+      - name: Authenticate to Google Cloud
+        uses: google-github-actions/auth@v2
+        with:
+          credentials_json: ${{ secrets.GCP_SA_KEY }}
+
+      - name: Set up Cloud SDK
+        uses: google-github-actions/setup-gcloud@v2
+
+      - name: Verify revision exists
+        run: |
+          gcloud run revisions describe ${{ inputs.previous_revision }} \
+            --service ${{ env.SERVICE_NAME }} \
+            --region ${{ env.REGION }} \
+            --format 'value(metadata.name)'
+
+      - name: Route 100% traffic to target revision
+        run: |
+          gcloud run services update-traffic ${{ env.SERVICE_NAME }} \
+            --to-revisions "${{ inputs.previous_revision }}=100" \
+            --region ${{ env.REGION }}
+          echo "Traffic routed to: ${{ inputs.previous_revision }}"
+
+      - name: Smoke-test rolled-back revision (GET /health)
+        run: |
+          SERVICE_URL=$(gcloud run services describe ${{ env.SERVICE_NAME }} \
+            --region ${{ env.REGION }} \
+            --format 'value(status.url)')
+          for i in 1 2 3 4 5; do
+            STATUS=$(curl -s -o /dev/null -w "%{http_code}" "${SERVICE_URL}/health" || echo 000)
+            echo "Attempt ${i}: HTTP ${STATUS}"
+            if [ "$STATUS" = "200" ]; then echo "Rollback health check passed."; exit 0; fi
+            sleep 5
+          done
+          echo "ERROR: Rolled-back revision failed health check."
+          exit 1

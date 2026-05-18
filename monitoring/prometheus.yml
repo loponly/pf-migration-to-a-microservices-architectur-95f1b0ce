@@ -1,0 +1,74 @@
+# Prometheus scrape configuration — observability story
+# Scrapes Core Laravel app, Kong API gateway, RabbitMQ, Postgres, and Redis exporters.
+
+global:
+  scrape_interval: 15s
+  evaluation_interval: 15s
+  external_labels:
+    cluster: 6ammart-microservices
+    env: production
+
+rule_files:
+  - /etc/prometheus/alerts.yml
+
+alerting:
+  alertmanagers:
+    - static_configs:
+        - targets: ['alertmanager:9093']
+
+scrape_configs:
+
+  - job_name: core
+    metrics_path: /metrics
+    static_configs:
+      - targets: ['core:8080']
+        labels:
+          service: central-core
+          tier: app
+    relabel_configs:
+      - source_labels: [__address__]
+        target_label: instance
+        regex: '([^:]+)(:\d+)?'
+        replacement: '${1}'
+
+  - job_name: kong
+    metrics_path: /metrics
+    static_configs:
+      - targets: ['kong:8001']
+        labels:
+          service: kong-gateway
+          tier: gateway
+    relabel_configs:
+      - source_labels: [__address__]
+        target_label: instance
+        regex: '([^:]+)(:\d+)?'
+        replacement: '${1}'
+
+  - job_name: rabbitmq
+    metrics_path: /metrics
+    static_configs:
+      - targets: ['rabbitmq-exporter:9419']
+        labels:
+          service: rabbitmq
+          tier: bus
+    relabel_configs:
+      - source_labels: [vhost]
+        target_label: rabbit_vhost
+        regex: '(.*)'
+        replacement: '${1}'
+
+  - job_name: postgres
+    metrics_path: /metrics
+    static_configs:
+      - targets: ['postgres-exporter:9187']
+        labels:
+          service: postgres
+          tier: db
+
+  - job_name: redis
+    metrics_path: /metrics
+    static_configs:
+      - targets: ['redis-exporter:9121']
+        labels:
+          service: redis
+          tier: cache
